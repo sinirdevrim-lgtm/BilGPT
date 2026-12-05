@@ -1,1 +1,14 @@
-https://bilgpt.streamlit.app/
+name: Keep Alive
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping app URL
+        run: |
+          curl -fsSL "https://bilgpt.streamlit.app/" > /dev/null || true
