@@ -15,7 +15,12 @@ DEFAULT_CONFIG = {
     "model_name": "gemini-2.5-flash",
     "system_instruction": "Sen yardımcı, net ve anlaşılır bir yapay zekâ asistanısın.",
     "banned_words": [],
-    "ban_mode": "block"  # "block" (engelle) veya "mask" (*** ile sansürle)
+    "ban_mode": "block",  # "block" (engelle) veya "mask" (*** ile sansürle)
+    "quick_prompts": [
+        "Bugün bana ne önerebilirsin?",
+        "Kısa bir özet çıkar",
+        "Bana ilginç bir bilgi ver"
+    ]
 }
 
 def load_config():
@@ -42,6 +47,9 @@ if "is_admin" not in st.session_state:
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
+
+if "pending_prompt" not in st.session_state:
+    st.session_state.pending_prompt = None
 
 cfg = st.session_state.ai_config
 
@@ -100,7 +108,21 @@ if page == "💬 Sohbet":
             with st.chat_message(msg["role"]):
                 st.markdown(msg["content"])
 
-        prompt = st.chat_input("Bir şey yaz...")
+        # --- HIZLI METİN BUTONLARI ---
+        quick_list = [q.strip() for q in cfg.get("quick_prompts", []) if q.strip()]
+        if quick_list:
+            st.caption("⚡ Hızlı Metinler:")
+            cols = st.columns(min(len(quick_list), 3))
+            for idx, q_text in enumerate(quick_list):
+                if cols[idx % 3].button(q_text, key=f"qp_{idx}", use_container_width=True):
+                    st.session_state.pending_prompt = q_text
+                    st.rerun()
+
+        typed_prompt = st.chat_input("Bir şey yaz...")
+        prompt = typed_prompt or st.session_state.pending_prompt
+        if st.session_state.pending_prompt:
+            st.session_state.pending_prompt = None
+
         if prompt:
             banned_hits = find_banned(prompt)
             if banned_hits and cfg["ban_mode"] == "block":
@@ -139,9 +161,39 @@ if page == "💬 Sohbet":
 elif page == "🛠️ Admin Paneli" and st.session_state.is_admin:
     st.title("🛠️ Admin Paneli")
 
-    tab1, tab2, tab3 = st.tabs(["🚫 Yasaklı Kelimeler", "⚙️ Yapay Zekâ Ayarları", "💾 Sohbet & Yedek"])
+    tab1, tab2, tab3, tab4 = st.tabs([
+        "⚡ Hızlı Metinler",
+        "🚫 Yasaklı Kelimeler",
+        "⚙️ Yapay Zekâ Ayarları",
+        "💾 Sohbet & Yedek"
+    ])
 
+    # --- TAB 1: HIZLI METİNLER ---
     with tab1:
+        st.subheader("Hızlı Metin Butonlarını Yönet")
+        st.caption("Ziyaretçilerin sohbet ekranında tek tıkla gönderebileceği hazır mesajları buradan ayarlayabilirsin.")
+
+        new_qp = st.text_input("Yeni hızlı metin ekle", placeholder="Örn: Bugünün en önemli gelişmesi nedir?")
+        if st.button("Hızlı Metin Ekle"):
+            if new_qp.strip() and new_qp.strip() not in cfg["quick_prompts"]:
+                cfg["quick_prompts"].append(new_qp.strip())
+                save_config(cfg)
+                st.success("Hızlı metin eklendi!")
+                st.rerun()
+
+        bulk_qp = st.text_area(
+            "Tüm hızlı metinler (her satıra bir tane yazın - silmek için satırı silin):",
+            value="\n".join(cfg.get("quick_prompts", [])),
+            height=180
+        )
+        if st.button("Hızlı Metinleri Kaydet"):
+            cfg["quick_prompts"] = [line.strip() for line in bulk_qp.splitlines() if line.strip()]
+            save_config(cfg)
+            st.success("Hızlı metinler güncellendi!")
+            st.rerun()
+
+    # --- TAB 2: YASAKLI KELİMELER ---
+    with tab2:
         st.subheader("Yasaklı Kelime Yönetimi")
         mode = st.radio(
             "Yasaklı kelime yakalandığında işlem:",
@@ -173,7 +225,8 @@ elif page == "🛠️ Admin Paneli" and st.session_state.is_admin:
             st.success("Yasaklı kelime listesi güncellendi.")
             st.rerun()
 
-    with tab2:
+    # --- TAB 3: YAPAY ZEKÂ AYARLARI ---
+    with tab3:
         st.subheader("Yapay Zekâ Davranış ve Model Ayarları")
         b_name = st.text_input("Bot Adı", value=cfg["bot_name"])
         w_msg = st.text_input("Karşılama Mesajı", value=cfg["welcome_message"])
@@ -195,7 +248,8 @@ elif page == "🛠️ Admin Paneli" and st.session_state.is_admin:
             st.success("Yapay zekâ ayarları kaydedildi.")
             st.rerun()
 
-    with tab3:
+    # --- TAB 4: YEDEKLEME ---
+    with tab4:
         st.subheader("Sohbet Geçmişi ve Yedekleme")
         if st.button("🧹 Sohbet Geçmişini Temizle"):
             st.session_state.messages = []
